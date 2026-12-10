@@ -175,8 +175,11 @@ export default function App() {
     return computePenCheck(activeLogo.paths);
   }, [activeLogo.paths]);
 
-  // Compute Total Duration in seconds matching reference videos
+  // Compute Total Duration in seconds matching reference videos or user preset
   const totalDurationSec = useMemo(() => {
+    if (settings.targetDurationSec !== null) {
+      return Math.max(1.5, settings.targetDurationSec);
+    }
     const base =
       settings.motionMode === 'pen-tool'
         ? PEN_TOOL_PRESET_DURATIONS[settings.penToolPreset] || 4.1
@@ -186,6 +189,7 @@ export default function App() {
     const staggerDelta = (settings.stagger - 1.0) * 0.6;
     return Math.max(1.8, base * speedScale + holdDelta + staggerDelta);
   }, [
+    settings.targetDurationSec,
     settings.motionMode,
     settings.penToolPreset,
     settings.duration,
@@ -203,6 +207,7 @@ export default function App() {
 
     let rafId = 0;
     let lastTs = performance.now();
+    const endLimit = Math.max(0.15, Math.min(1, settings.trimEndProgress));
 
     const tick = (now: number) => {
       const dtSec = Math.min(0.06, (now - lastTs) / 1000);
@@ -212,10 +217,10 @@ export default function App() {
         const delta = (dtSec / totalDurationSec) * playDirectionRef.current;
         let next = prev + delta;
 
-        if (next >= 1) {
+        if (next >= endLimit) {
           if (settings.loopWithReverse) {
             playDirectionRef.current = -1;
-            next = 1 - (next - 1);
+            next = endLimit - (next - endLimit);
           } else {
             next = 0;
           }
@@ -224,7 +229,7 @@ export default function App() {
           next = Math.abs(next);
         }
 
-        return Math.max(0, Math.min(1, next));
+        return Math.max(0, Math.min(endLimit, next));
       });
 
       rafId = requestAnimationFrame(tick);
@@ -236,6 +241,7 @@ export default function App() {
     isPlaying,
     settings.canvasMode,
     settings.loopWithReverse,
+    settings.trimEndProgress,
     totalDurationSec,
     isRecordingVideo,
   ]);
@@ -734,15 +740,17 @@ export default function App() {
     recorder.start();
 
     const startTime = performance.now();
-    const recordDurationMs = totalDurationSec * 1000;
+    const endLimit = Math.max(0.15, Math.min(1, settings.trimEndProgress));
+    const recordDurationMs = totalDurationSec * endLimit * 1000;
 
     const stepRecord = (now: number) => {
       const elapsed = now - startTime;
-      const p = Math.min(1, elapsed / recordDurationMs);
+      const normalizedRecordP = Math.min(1, elapsed / recordDurationMs);
+      const p = normalizedRecordP * endLimit;
       setProgress(p);
-      setRecordingProgress(p * 100);
+      setRecordingProgress(normalizedRecordP * 100);
 
-      if (p < 1) {
+      if (normalizedRecordP < 1) {
         requestAnimationFrame(stepRecord);
       } else {
         recorder.stop();
@@ -755,6 +763,7 @@ export default function App() {
     totalDurationSec,
     activeLogo.name,
     settings.motionMode,
+    settings.trimEndProgress,
   ]);
 
   return (
@@ -785,6 +794,7 @@ export default function App() {
           onRemoveCustomLogo={handleRemoveCustomLogo}
           settings={settings}
           onUpdateSettings={handleUpdateSettings}
+          totalDurationSec={totalDurationSec}
         />
 
         {/* Center Viewport: Artboard Canvas + Bottom Timeline & Camera Keyframe Track */}
@@ -831,6 +841,17 @@ export default function App() {
             }}
             currentTimeSec={currentTimeSec}
             totalDurationSec={totalDurationSec}
+            targetDurationSec={settings.targetDurationSec}
+            onSelectTargetDuration={(sec) =>
+              handleUpdateSettings('targetDurationSec', sec)
+            }
+            trimEndProgress={settings.trimEndProgress}
+            onChangeTrimEndProgress={(nextEnd) => {
+              handleUpdateSettings('trimEndProgress', nextEnd);
+              if (progress > nextEnd) {
+                setProgress(nextEnd);
+              }
+            }}
             cameraKeyframes={cameraKeyframes}
             selectedKeyframeId={selectedKeyframeId}
             onSelectKeyframe={setSelectedKeyframeId}

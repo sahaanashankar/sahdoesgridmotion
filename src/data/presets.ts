@@ -188,6 +188,8 @@ export const DEFAULT_CAMERA_KEYFRAMES: CameraKeyframe[] = [
 export const DEFAULT_STUDIO_SETTINGS: StudioSettings = {
   motionMode: 'default',
   duration: 0.80,
+  targetDurationSec: null,
+  trimEndProgress: 1.0,
 
   penToolPreset: 'outline',
   penToolBg: '#D2F88E',

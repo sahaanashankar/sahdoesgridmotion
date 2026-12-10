@@ -139,6 +139,8 @@ export interface StudioSettings {
   // Left Sidebar
   motionMode: MotionMode;
   duration: number; // 0.20 .. 3.00 (default 0.80)
+  targetDurationSec: number | null; // null = auto, or exact total duration in seconds (2..30s)
+  trimEndProgress: number; // 0.15 .. 1.00 draggable timeline end-cut marker (default 1.00)
 
   // Contextual: Pen tool mode settings
   penToolPreset: PenToolPreset;

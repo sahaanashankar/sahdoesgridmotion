@@ -10,11 +10,24 @@ interface TimelineBarProps {
   onSeekProgress: (nextProgress: number) => void;
   currentTimeSec: number;
   totalDurationSec: number;
+  targetDurationSec: number | null;
+  onSelectTargetDuration: (sec: number | null) => void;
+  trimEndProgress: number; // 0.15..1.0
+  onChangeTrimEndProgress: (nextEndProgress: number) => void;
   cameraKeyframes: CameraKeyframe[];
   selectedKeyframeId: string | null;
   onSelectKeyframe: (id: string) => void;
   onMoveKeyframeProgress: (id: string, nextProgress: number) => void;
 }
+
+const TIMELINE_DURATION_PRESETS: Array<{ label: string; value: number | null }> = [
+  { label: 'Auto', value: null },
+  { label: '5s', value: 5 },
+  { label: '10s', value: 10 },
+  { label: '15s', value: 15 },
+  { label: '20s', value: 20 },
+  { label: '25s', value: 25 },
+];
 
 export const TimelineBar: React.FC<TimelineBarProps> = ({
   isPlaying,
@@ -24,13 +37,19 @@ export const TimelineBar: React.FC<TimelineBarProps> = ({
   onSeekProgress,
   currentTimeSec,
   totalDurationSec,
+  targetDurationSec,
+  onSelectTargetDuration,
+  trimEndProgress,
+  onChangeTrimEndProgress,
   cameraKeyframes,
   selectedKeyframeId,
   onSelectKeyframe,
   onMoveKeyframeProgress,
 }) => {
+  const scrubberTrackRef = useRef<HTMLDivElement | null>(null);
   const cameraTrackRef = useRef<HTMLDivElement | null>(null);
   const [draggingKeyId, setDraggingKeyId] = useState<string | null>(null);
+  const [draggingTrimEnd, setDraggingTrimEnd] = useState<boolean>(false);
 
   const handleKeyPointerDown = (
     e: React.PointerEvent<HTMLButtonElement>,
@@ -56,11 +75,34 @@ export const TimelineBar: React.FC<TimelineBarProps> = ({
     setDraggingKeyId(null);
   };
 
+  const handleTrimPointerDown = (e: React.PointerEvent<HTMLButtonElement>) => {
+    e.stopPropagation();
+    setDraggingTrimEnd(true);
+    e.currentTarget.setPointerCapture(e.pointerId);
+  };
+
+  const handleTrimPointerMove = (e: React.PointerEvent<HTMLButtonElement>) => {
+    if (!draggingTrimEnd || !scrubberTrackRef.current) return;
+    const rect = scrubberTrackRef.current.getBoundingClientRect();
+    const raw = (e.clientX - rect.left) / Math.max(1, rect.width);
+    const clamped = Math.max(0.15, Math.min(1.0, raw));
+    onChangeTrimEndProgress(Number(clamped.toFixed(3)));
+    if (progress > clamped) {
+      onSeekProgress(clamped);
+    }
+  };
+
+  const handleTrimPointerUp = () => {
+    setDraggingTrimEnd(false);
+  };
+
   const progressPercent = Math.max(0, Math.min(100, progress * 100));
+  const trimEndPercent = Math.max(15, Math.min(100, trimEndProgress * 100));
+  const effectiveEndSec = totalDurationSec * trimEndProgress;
 
   return (
-    <div className="h-[68px] bg-white border-t border-[#E5E5E5] px-4 py-2.5 flex flex-col justify-between select-none shrink-0 z-10">
-      {/* Row 1: Play/Pause, Rewind, Scrubber, Time Readout */}
+    <div className="h-[74px] bg-white border-t border-[#E5E5E5] px-4 py-2.5 flex flex-col justify-between select-none shrink-0 z-10">
+      {/* Row 1: Play/Pause, Rewind, Scrubber + Draggable End-Cut Marker, Time Readout */}
       <div className="flex items-center gap-3">
         <div className="flex items-center gap-1.5 shrink-0 w-[62px]">
           <button
@@ -86,31 +128,82 @@ export const TimelineBar: React.FC<TimelineBarProps> = ({
           </button>
         </div>
 
-        {/* Main Scrubber Input */}
-        <div className="flex-1 flex items-center">
+        {/* Main Scrubber Track + Draggable Video End Marker */}
+        <div
+          ref={scrubberTrackRef}
+          className="relative flex-1 h-[24px] flex items-center"
+        >
+          {/* Shaded Cut/Trim Region after trimEndProgress */}
+          {trimEndProgress < 0.995 && (
+            <div
+              style={{
+                left: `${trimEndPercent}%`,
+                width: `${100 - trimEndPercent}%`,
+              }}
+              className="absolute top-1/2 -translate-y-1/2 h-[10px] bg-[#EA580C]/15 border-l border-[#EA580C] pointer-events-none"
+            />
+          )}
+
           <input
             type="range"
             min={0}
             max={1}
             step={0.001}
             value={progress}
-            onChange={(e) => onSeekProgress(parseFloat(e.target.value))}
+            onChange={(e) => {
+              const nextVal = Math.min(
+                trimEndProgress,
+                parseFloat(e.target.value)
+              );
+              onSeekProgress(nextVal);
+            }}
             style={{
-              background: `linear-gradient(to right, #171717 0%, #171717 ${progressPercent}%, #E0E0E0 ${progressPercent}%, #E0E0E0 100%)`,
+              background: `linear-gradient(to right, #171717 0%, #171717 ${progressPercent}%, #D6D6D6 ${progressPercent}%, #D6D6D6 ${trimEndPercent}%, #F0F0F0 ${trimEndPercent}%, #F0F0F0 100%)`,
               height: '2px',
             }}
             className="studio-slider w-full"
           />
+
+          {/* Draggable Video End Marker Handle (] END) */}
+          <button
+            type="button"
+            onPointerDown={handleTrimPointerDown}
+            onPointerMove={handleTrimPointerMove}
+            onPointerUp={handleTrimPointerUp}
+            style={{ left: `${trimEndPercent}%` }}
+            title={`Drag to set where video ends (${effectiveEndSec.toFixed(1)}s)`}
+            className="group absolute top-1/2 -translate-y-1/2 -translate-x-1/2 w-[14px] h-[20px] flex items-center justify-center cursor-ew-resize z-20"
+          >
+            {/* End Bracket Handle Visual */}
+            <span
+              className={`w-[5px] h-[15px] border-r-[2.5px] border-t-[2px] border-b-[2px] transition-colors ${
+                draggingTrimEnd || trimEndProgress < 0.995
+                  ? 'border-[#EA580C]'
+                  : 'border-[#525252] group-hover:border-[#EA580C]'
+              }`}
+            />
+
+            {/* Floating End Time Badge on Hover or Drag */}
+            <span
+              className={`absolute -top-[22px] right-0 px-1.5 py-0.5 bg-[#171717] text-white text-[9.5px] font-mono whitespace-nowrap pointer-events-none transition-opacity ${
+                draggingTrimEnd
+                  ? 'opacity-100'
+                  : 'opacity-0 group-hover:opacity-100'
+              }`}
+            >
+              End: {effectiveEndSec.toFixed(1)}s
+            </span>
+          </button>
         </div>
 
         {/* Tabular Time Readout */}
-        <div className="w-[82px] text-right text-[11px] font-mono tabular-nums text-[#737373] shrink-0">
-          {currentTimeSec.toFixed(2)} / {totalDurationSec.toFixed(2)} s
+        <div className="min-w-[94px] text-right text-[11px] font-mono tabular-nums text-[#737373] shrink-0">
+          {currentTimeSec.toFixed(2)} / {effectiveEndSec.toFixed(2)} s
         </div>
       </div>
 
-      {/* Row 2: Camera Keyframes Diamond Track */}
-      <div className="flex items-center gap-3 h-[18px]">
+      {/* Row 2: Camera Keyframes Track + Quick Duration Preset Pills (Auto, 5s, 10s, 15s, 20s, 25s) */}
+      <div className="flex items-center gap-3 h-[20px]">
         <div className="w-[62px] text-[11px] text-[#8E8E8E] shrink-0">
           camera
         </div>
@@ -122,7 +215,10 @@ export const TimelineBar: React.FC<TimelineBarProps> = ({
             const rect = cameraTrackRef.current.getBoundingClientRect();
             const nextP = Math.max(
               0,
-              Math.min(1, (e.clientX - rect.left) / Math.max(1, rect.width))
+              Math.min(
+                trimEndProgress,
+                (e.clientX - rect.left) / Math.max(1, rect.width)
+              )
             );
             onSeekProgress(nextP);
           }}
@@ -153,8 +249,34 @@ export const TimelineBar: React.FC<TimelineBarProps> = ({
           })}
         </div>
 
-        {/* Right spacer matching time readout width */}
-        <div className="w-[82px] shrink-0" />
+        {/* Quick Video Duration Presets right on Timeline Bar */}
+        <div className="flex items-center gap-1 shrink-0">
+          {TIMELINE_DURATION_PRESETS.map((preset) => {
+            const isActive = targetDurationSec === preset.value;
+            return (
+              <button
+                key={preset.label}
+                type="button"
+                onClick={() => {
+                  onSelectTargetDuration(preset.value);
+                  onChangeTrimEndProgress(1.0);
+                }}
+                title={
+                  preset.value
+                    ? `Set video duration to ${preset.value} seconds`
+                    : 'Automatic duration based on mode & speed'
+                }
+                className={`h-[18px] px-1.5 text-[10px] font-mono transition-colors ${
+                  isActive
+                    ? 'bg-[#171717] text-white font-medium'
+                    : 'bg-[#EFEFEF] hover:bg-[#E2E2E2] text-[#525252]'
+                }`}
+              >
+                {preset.label}
+              </button>
+            );
+          })}
+        </div>
       </div>
     </div>
   );

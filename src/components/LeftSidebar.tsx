@@ -12,6 +12,7 @@ interface LeftSidebarProps {
   onAddSvgFromCode: (name: string, svgCode: string) => boolean;
   onRemoveCustomLogo: (id: string) => void;
   settings: StudioSettings;
+  totalDurationSec: number;
   onUpdateSettings: <K extends keyof StudioSettings>(
     key: K,
     value: StudioSettings[K]
@@ -64,6 +65,7 @@ export const LeftSidebar: React.FC<LeftSidebarProps> = ({
   onAddSvgFromCode,
   onRemoveCustomLogo,
   settings,
+  totalDurationSec,
   onUpdateSettings,
 }) => {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
@@ -127,8 +129,28 @@ export const LeftSidebar: React.FC<LeftSidebarProps> = ({
   };
 
   const durationPercent = ((settings.duration - 0.2) / (2.5 - 0.2)) * 100;
+  const customLengthVal = settings.targetDurationSec ?? Math.round(totalDurationSec);
+  const customLengthPercent = Math.max(
+    0,
+    Math.min(100, ((customLengthVal - 2) / (30 - 2)) * 100)
+  );
+  const trimEndPercent = Math.max(
+    0,
+    Math.min(100, ((settings.trimEndProgress - 0.15) / (1 - 0.15)) * 100)
+  );
+  const effectiveEndSec = totalDurationSec * settings.trimEndProgress;
+
   const activeOrHoveredMode = hoveredMotion || settings.motionMode;
   const activeModeInfo = MOTION_MODES.find((m) => m.id === activeOrHoveredMode);
+
+  const DURATION_PRESETS: Array<{ label: string; value: number | null }> = [
+    { label: 'Auto', value: null },
+    { label: '5s', value: 5 },
+    { label: '10s', value: 10 },
+    { label: '15s', value: 15 },
+    { label: '20s', value: 20 },
+    { label: '25s', value: 25 },
+  ];
 
   return (
     <aside className="w-[248px] h-full bg-white border-r border-[#E5E5E5] flex flex-col select-none shrink-0 z-10 overflow-y-auto studio-scroll">
@@ -349,32 +371,139 @@ export const LeftSidebar: React.FC<LeftSidebarProps> = ({
         )}
       </div>
 
-      {/* Section 3: Duration & Pace */}
+      {/* Section 3: Duration, Video Length Presets & End Point */}
       <div className="p-3.5">
-        <div className="text-[12px] font-semibold text-[#171717]">Duration</div>
+        <div className="flex items-center justify-between">
+          <span className="text-[12px] font-semibold text-[#171717]">
+            Duration & Video End
+          </span>
+          <span className="text-[10.5px] font-mono px-1.5 py-0.5 bg-[#F2F2F2] text-[#171717]">
+            {effectiveEndSec.toFixed(1)}s
+          </span>
+        </div>
         <p className="text-[10.5px] text-[#737373] leading-snug mt-0.5 mb-2.5">
-          Controls overall animation speed (lower = faster reveal).
+          Pick a preset video duration or drag where the video should end.
         </p>
 
-        <div className="flex items-center gap-2.5">
-          <input
-            type="range"
-            min={0.2}
-            max={2.5}
-            step={0.05}
-            value={settings.duration}
-            onChange={(e) =>
-              onUpdateSettings('duration', parseFloat(e.target.value))
-            }
-            style={{
-              background: `linear-gradient(to right, #171717 0%, #171717 ${durationPercent}%, #D9D9D9 ${durationPercent}%, #D9D9D9 100%)`,
-              height: '2px',
-            }}
-            className="studio-slider flex-1"
-          />
-          <span className="w-[38px] h-[22px] bg-[#EFEFEF] text-[#171717] text-[11px] font-mono tabular-nums flex items-center justify-center shrink-0">
-            {settings.duration.toFixed(2)}
-          </span>
+        {/* Quick Video Duration Presets: Auto, 5s, 10s, 15s, 20s, 25s */}
+        <div className="text-[11px] text-[#525252] mb-1">
+          video length presets
+        </div>
+        <div className="grid grid-cols-6 gap-1 mb-3">
+          {DURATION_PRESETS.map((preset) => {
+            const isSelected = settings.targetDurationSec === preset.value;
+            return (
+              <button
+                key={preset.label}
+                type="button"
+                onClick={() => {
+                  onUpdateSettings('targetDurationSec', preset.value);
+                  onUpdateSettings('trimEndProgress', 1.0);
+                }}
+                className={`h-[26px] text-[10.5px] font-medium transition-colors ${
+                  isSelected
+                    ? 'bg-[#171717] text-white'
+                    : 'bg-[#EFEFEF] hover:bg-[#E4E4E4] text-[#262626]'
+                }`}
+              >
+                {preset.label}
+              </button>
+            );
+          })}
+        </div>
+
+        {/* Custom Total Length Slider (2s .. 30s) */}
+        <div className="mb-3">
+          <div className="flex items-center justify-between text-[11px] text-[#525252] mb-1">
+            <span>total video length</span>
+            {settings.targetDurationSec === null && (
+              <span className="text-[10px] text-[#8E8E8E]">auto mode</span>
+            )}
+          </div>
+          <div className="flex items-center gap-2.5">
+            <input
+              type="range"
+              min={2}
+              max={30}
+              step={0.5}
+              value={customLengthVal}
+              onChange={(e) =>
+                onUpdateSettings('targetDurationSec', parseFloat(e.target.value))
+              }
+              style={{
+                background: `linear-gradient(to right, #171717 0%, #171717 ${customLengthPercent}%, #D9D9D9 ${customLengthPercent}%, #D9D9D9 100%)`,
+                height: '2px',
+              }}
+              className="studio-slider flex-1"
+            />
+            <span className="min-w-[42px] h-[22px] px-1.5 bg-[#EFEFEF] text-[#171717] text-[11px] font-mono tabular-nums flex items-center justify-center shrink-0">
+              {totalDurationSec.toFixed(1)}s
+            </span>
+          </div>
+        </div>
+
+        {/* End Trim Cut Point Slider (15% .. 100%) */}
+        <div className="mb-3">
+          <div className="flex items-center justify-between text-[11px] text-[#525252] mb-1">
+            <span>end video at (trim handle)</span>
+            {settings.trimEndProgress < 0.995 && (
+              <button
+                type="button"
+                onClick={() => onUpdateSettings('trimEndProgress', 1.0)}
+                className="text-[10px] text-[#EA580C] hover:underline font-medium"
+              >
+                reset 100%
+              </button>
+            )}
+          </div>
+          <div className="flex items-center gap-2.5">
+            <input
+              type="range"
+              min={0.15}
+              max={1.0}
+              step={0.01}
+              value={settings.trimEndProgress}
+              onChange={(e) =>
+                onUpdateSettings('trimEndProgress', parseFloat(e.target.value))
+              }
+              style={{
+                background: `linear-gradient(to right, #EA580C 0%, #EA580C ${trimEndPercent}%, #D9D9D9 ${trimEndPercent}%, #D9D9D9 100%)`,
+                height: '2px',
+              }}
+              className="studio-slider flex-1"
+            />
+            <span className="min-w-[42px] h-[22px] px-1.5 bg-[#EFEFEF] text-[#171717] text-[11px] font-mono tabular-nums flex items-center justify-center shrink-0">
+              {effectiveEndSec.toFixed(1)}s
+            </span>
+          </div>
+        </div>
+
+        {/* Pace Scale (when in Auto mode) */}
+        <div>
+          <div className="text-[11px] text-[#525252] mb-1">
+            animation pace scale
+          </div>
+          <div className="flex items-center gap-2.5">
+            <input
+              type="range"
+              min={0.2}
+              max={2.5}
+              step={0.05}
+              value={settings.duration}
+              onChange={(e) => {
+                onUpdateSettings('targetDurationSec', null);
+                onUpdateSettings('duration', parseFloat(e.target.value));
+              }}
+              style={{
+                background: `linear-gradient(to right, #171717 0%, #171717 ${durationPercent}%, #D9D9D9 ${durationPercent}%, #D9D9D9 100%)`,
+                height: '2px',
+              }}
+              className="studio-slider flex-1"
+            />
+            <span className="min-w-[42px] h-[22px] px-1.5 bg-[#EFEFEF] text-[#171717] text-[11px] font-mono tabular-nums flex items-center justify-center shrink-0">
+              {settings.duration.toFixed(2)}
+            </span>
+          </div>
         </div>
       </div>
     </aside>

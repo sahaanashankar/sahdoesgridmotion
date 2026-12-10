@@ -1,0 +1,6 @@
+{
+  "name": "D Tools — Logo Grid",
+  "description": "Interactive vector logo grid generator, geometric construction analyzer, cubic Bézier pen editor, and procedural motion exporter.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
